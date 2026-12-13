@@ -1,0 +1,10 @@
+{
+  "httpMethod": "POST",
+  "resource": "/tickets",
+  "path": "/tickets",
+  "headers": {
+    "Content-Type": "application/json"
+  },
+  "body": "{\"title\":\"Email access issue\",\"description\":\"A staff member cannot access company email\",\"priority\":\"high\"}",
+  "isBase64Encoded": false
+}

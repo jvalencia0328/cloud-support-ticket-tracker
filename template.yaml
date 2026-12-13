@@ -1,0 +1,142 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: Beginner serverless support ticket API using Lambda and DynamoDB
+
+Globals:
+  Function:
+    Runtime: python3.14
+    Timeout: 10
+    MemorySize: 128
+
+Resources:
+  TicketUserPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: TicketTrackerUsers
+      UsernameAttributes:
+        - email
+      AutoVerifiedAttributes:
+        - email
+      AdminCreateUserConfig:
+        AllowAdminCreateUserOnly: true
+
+  TicketUserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      UserPoolId:
+        Ref: TicketUserPool
+      ClientName: TicketTrackerClient
+      GenerateSecret: false
+      ExplicitAuthFlows:
+        - ALLOW_USER_PASSWORD_AUTH
+        - ALLOW_USER_SRP_AUTH
+        - ALLOW_REFRESH_TOKEN_AUTH
+
+  TicketApi:
+    Type: AWS::Serverless::Api
+    Properties:
+      StageName: Prod
+      Auth:
+        DefaultAuthorizer: TicketUserPoolAuthorizer
+        Authorizers:
+          TicketUserPoolAuthorizer:
+            UserPoolArn:
+              Fn::GetAtt:
+                - TicketUserPool
+                - Arn
+
+  TicketTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: ticket_id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: ticket_id
+          KeyType: HASH
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: false
+      DeletionProtectionEnabled: false
+
+  TicketApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src/
+      Handler: handler.lambda_handler
+      Environment:
+        Variables:
+          TICKETS_TABLE:
+            Ref: TicketTable
+          DYNAMODB_ENDPOINT_URL: ""
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:PutItem
+                - dynamodb:Scan
+                - dynamodb:UpdateItem
+              Resource:
+                Fn::GetAtt:
+                  - TicketTable
+                  - Arn
+      Events:
+        HealthEndpoint:
+          Type: Api
+          Properties:
+            RestApiId:
+              Ref: TicketApi
+            Path: /health
+            Method: get
+            Auth:
+              Authorizer: NONE
+        CreateTicket:
+          Type: Api
+          Properties:
+            RestApiId:
+              Ref: TicketApi
+            Path: /tickets
+            Method: post
+        ListTickets:
+          Type: Api
+          Properties:
+            RestApiId:
+              Ref: TicketApi
+            Path: /tickets
+            Method: get
+        GetTicket:
+          Type: Api
+          Properties:
+            RestApiId:
+              Ref: TicketApi
+            Path: /tickets/{ticket_id}
+            Method: get
+        UpdateTicket:
+          Type: Api
+          Properties:
+            RestApiId:
+              Ref: TicketApi
+            Path: /tickets/{ticket_id}
+            Method: patch
+
+Outputs:
+  HealthEndpoint:
+    Description: Public API health check URL
+    Value:
+      Fn::Sub: "https://${TicketApi}.execute-api.${AWS::Region}.amazonaws.com/Prod/health"
+
+  TicketsEndpoint:
+    Description: Base URL for authenticated ticket requests
+    Value:
+      Fn::Sub: "https://${TicketApi}.execute-api.${AWS::Region}.amazonaws.com/Prod/tickets"
+
+  UserPoolId:
+    Description: Cognito user pool ID
+    Value:
+      Ref: TicketUserPool
+
+  UserPoolClientId:
+    Description: Cognito app client ID
+    Value:
+      Ref: TicketUserPoolClient

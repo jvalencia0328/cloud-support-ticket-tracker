@@ -1,0 +1,5 @@
+.aws-sam/
+env.local.json
+__pycache__/
+*.py[cod]
+.DS_Store
